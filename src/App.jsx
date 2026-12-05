@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { products as catalogProducts } from "../server/catalog.js";
 
 const categories = ["All pieces", "Rings", "Earrings", "Necklaces"];
 
@@ -48,7 +49,9 @@ function Icon({ name }) {
 }
 
 function getRouteFromLocation() {
-  const path = window.location.pathname;
+  const path = window.location.hash.startsWith("#/")
+    ? window.location.hash.slice(1)
+    : "/";
   if (path === "/cart") return { page: "cart" };
   const productMatch = path.match(/^\/products\/([^/]+)\/?$/);
   if (productMatch) return { page: "product", productId: productMatch[1] };
@@ -234,9 +237,9 @@ function CartPage({ items, onUpdateQuantity, onRemove, onContinueShopping, onCon
 }
 
 function App() {
-  const [products, setProducts] = useState([]);
-  const [productsLoaded, setProductsLoaded] = useState(false);
-  const [productsError, setProductsError] = useState("");
+  const products = catalogProducts;
+  const productsLoaded = true;
+  const productsError = "";
   const [activeCategory, setActiveCategory] = useState("All pieces");
   const [favorites, setFavorites] = useState([]);
   const [bag, setBag] = useState(readSavedBag);
@@ -249,33 +252,9 @@ function App() {
   const [newsletterState, setNewsletterState] = useState({ status: "idle", message: "" });
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/products")
-      .then(async (response) => {
-        if (!response.ok) throw new Error("The collection could not be loaded.");
-        return response.json();
-      })
-      .then(({ products: catalog }) => {
-        if (active) {
-          setProducts(catalog);
-          setProductsLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setProductsError("We couldn’t load the collection. Please refresh to try again.");
-          setProductsLoaded(true);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const handlePopState = () => setRoute(getRouteFromLocation());
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
+    const handleHashChange = () => setRoute(getRouteFromLocation());
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
 
   useEffect(() => {
@@ -299,7 +278,7 @@ function App() {
   const bagCount = bag.reduce((total, item) => total + item.quantity, 0);
 
   function navigate(path) {
-    window.history.pushState({}, "", path);
+    window.location.hash = path === "/" ? "#/" : `#${path}`;
     setRoute(getRouteFromLocation());
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -310,7 +289,7 @@ function App() {
       return;
     }
 
-    window.history.pushState({}, "", `/#${section}`);
+    window.location.hash = `#${section}`;
     setRoute(getRouteFromLocation());
     window.requestAnimationFrame(() => {
       document.getElementById(section)?.scrollIntoView({ behavior: "smooth" });
@@ -355,53 +334,20 @@ function App() {
     );
   }
 
-  async function submitConcierge(event) {
+  function submitConcierge(event) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const formData = new FormData(form);
-    const payload = Object.fromEntries(formData.entries());
-    setFormState({ status: "sending", message: "" });
-
-    try {
-      const response = await fetch("/api/concierge", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Your message could not be sent.");
-      setFormState({ status: "success", message: result.message });
-      form.reset();
-    } catch (error) {
-      setFormState({
-        status: "error",
-        message: error.message || "We couldn’t send your message. Please try again.",
-      });
-    }
+    setFormState({
+      status: "success",
+      message: "Demo only — your message hasn’t been sent.",
+    });
   }
 
-  async function submitNewsletter(event) {
+  function submitNewsletter(event) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const payload = Object.fromEntries(new FormData(form).entries());
-    setNewsletterState({ status: "sending", message: "" });
-
-    try {
-      const response = await fetch("/api/newsletter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "We couldn’t add you to the list.");
-      setNewsletterState({ status: "success", message: result.message });
-      form.reset();
-    } catch (error) {
-      setNewsletterState({
-        status: "error",
-        message: error.message || "We couldn’t add you to the list. Please try again.",
-      });
-    }
+    setNewsletterState({
+      status: "success",
+      message: "Demo only — you haven’t been added to a mailing list.",
+    });
   }
 
   return (
@@ -636,6 +582,7 @@ function App() {
           </div>
           <div className="newsletter-copy">
             <p>Notes from our atelier, new collections, and things worth keeping. Never too often.</p>
+            <p className="newsletter-message">Demo only — signups are not submitted.</p>
             <form className="newsletter-form" onSubmit={submitNewsletter}>
               <label className="sr-only" htmlFor="newsletter-email">Email address</label>
               <input id="newsletter-email" name="email" type="email" placeholder="Your email address" required maxLength="254" />
@@ -753,7 +700,7 @@ function App() {
             <p className="eyebrow">A little help from Paris</p>
             <h2 id="concierge-title">Speak with the Maison.</h2>
             <p className="modal-intro">
-              Tell us what is on your mind. A member of our concierge team will be in touch.
+              Tell us what is on your mind. This static demo does not send messages.
             </p>
             <form className="concierge-form" onSubmit={submitConcierge}>
               <label>
@@ -787,8 +734,7 @@ function App() {
                 </p>
               )}
               <button className="button button-dark submit-button" disabled={formState.status === "sending"}>
-                {formState.status === "sending" ? "Sending…" : "Send your note"}
-                {formState.status !== "sending" && <Icon name="arrow" />}
+                Send your note <Icon name="arrow" />
               </button>
             </form>
           </section>
